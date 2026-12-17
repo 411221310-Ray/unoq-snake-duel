@@ -192,7 +192,14 @@ class PolicyNet:
     def __init__(self, path: str):
         z = np.load(path)
         self.res_blocks = int(z["res_blocks"])
-        self.p = {k: z[k].astype(np.float32) for k in z.files if k not in ("res_blocks",) and not k.startswith("cfg_")}
+        self.p = {}
+        for k in z.files:
+            if k == "res_blocks" or k.startswith("cfg_") or k.endswith(".scale"):
+                continue
+            w = z[k].astype(np.float32)
+            if k + ".scale" in z.files:                     # int8 量化檔：整數 × 每個輸出通道的 scale，還原成小數
+                w = w * z[k + ".scale"].astype(np.float32)
+            self.p[k] = w
         self.cfg = {k[4:]: z[k].item() for k in z.files if k.startswith("cfg_")}
         for k in list(self.p):
             if self.p[k].ndim == 4:                         # 卷積權重先攤平成 (O, C*9)

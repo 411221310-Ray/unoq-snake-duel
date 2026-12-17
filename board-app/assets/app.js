@@ -43,8 +43,12 @@ function draw(s) {
     ctx.globalAlpha = 1;
     const [hy, hx] = s.head[side];
     if (body[hy][hx] > 0) {
+      // 蛇頭寫名字的第一個字：量化老師 → 量、蒸餾學生 → 蒸（其他模式也一樣，例如 規則 AI → 規）
       ctx.fillStyle = "white";
-      ctx.beginPath(); ctx.arc((hx + 0.5) * cw, (hy + 0.5) * ch, Math.min(cw, ch) * 0.14, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `bold ${Math.floor(Math.min(cw, ch) * 0.6)}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(s.names[side].charAt(0), (hx + 0.5) * cw, (hy + 0.5) * ch);
     }
   }
 }
@@ -62,6 +66,7 @@ function render(s) {
   const info = s.info || {};
   $("msModel").textContent = fmtMs(info.model_ms);
   $("msOpp").textContent = info.timeout ? "逾時（直走）" : fmtMs(info.opp_ms);
+  $("modelTimeLabel").textContent = `${s.names[m]}這一步`;
   $("oppTimeLabel").textContent = `${s.names[o]}這一步`;
   if (info.waiting) { waitingSince = performance.now(); waitingName = info.waiting; }
   else { waitingSince = null; }

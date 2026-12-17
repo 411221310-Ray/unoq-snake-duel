@@ -25,7 +25,7 @@
     </div>
     <canvas id="board" width="780" height="480"></canvas>
     <div class="timing">
-      <div><span class="lbl">板上模型這一步</span><span class="big model" id="msModel">–</span></div>
+      <div><span class="lbl" id="modelTimeLabel">板上模型這一步</span><span class="big model" id="msModel">–</span></div>
       <div><span class="lbl" id="oppTimeLabel">對手這一步</span><span class="big opp" id="msOpp">–</span></div>
     </div>
     <div id="waiting" class="waiting hidden"></div>
@@ -40,6 +40,7 @@
         <option value="opus">Claude Opus 5.5（要開筆電橋接）</option>
         <option value="human">真人（方向鍵 / WASD）</option>
         <option value="self">模型自己</option>
+        <option value="student">量化老師 vs 蒸餾學生（期末）</option>
       </select>
     </label>
     <label>局數（兩局一組，同開局換邊）<input id="games" type="number" min="2" max="200" step="2" value="10"></label>

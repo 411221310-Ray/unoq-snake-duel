@@ -1,0 +1,62 @@
+{
+ "量化老師 vs 蒸餾學生": {
+  "games": 1048576,
+  "win": 547885,
+  "draw": 50529,
+  "loss": 450162,
+  "both_dead": 49884,
+  "pair_win": 139108,
+  "pair_split": 297045,
+  "pair_loss": 88135
+ },
+ "原版老師 vs 量化老師": {
+  "games": 131072,
+  "win": 62582,
+  "draw": 6174,
+  "loss": 62316,
+  "both_dead": 6055,
+  "pair_win": 12391,
+  "pair_split": 40891,
+  "pair_loss": 12254
+ },
+ "原版老師 vs 蒸餾學生": {
+  "games": 131072,
+  "win": 69195,
+  "draw": 5681,
+  "loss": 56196,
+  "both_dead": 5601,
+  "pair_win": 17320,
+  "pair_split": 37578,
+  "pair_loss": 10638
+ },
+ "原版老師 vs 規則 AI": {
+  "games": 131072,
+  "win": 126528,
+  "draw": 1039,
+  "loss": 3505,
+  "both_dead": 1039,
+  "pair_win": 62045,
+  "pair_split": 3435,
+  "pair_loss": 56
+ },
+ "量化老師 vs 規則 AI": {
+  "games": 131072,
+  "win": 125886,
+  "draw": 1324,
+  "loss": 3862,
+  "both_dead": 1324,
+  "pair_win": 61703,
+  "pair_split": 3745,
+  "pair_loss": 88
+ },
+ "蒸餾學生 vs 規則 AI": {
+  "games": 131072,
+  "win": 124909,
+  "draw": 1152,
+  "loss": 5011,
+  "both_dead": 1152,
+  "pair_win": 60583,
+  "pair_split": 4838,
+  "pair_loss": 115
+ }
+}

@@ -6,8 +6,11 @@
 - 對手是大模型（Gemini / Opus）時，板子把盤面送給筆電上的 pc/llm_bridge.py，等它回傳一步。
 - 每兩局用同一個開局、交換左右邊（成對對局），讓開局運氣互相抵消。
 - 網頁（port 7000）顯示即時盤面、比分和每一步花的時間。
+- 期末：「蒸餾學生」模式讓兩個一樣約 1.9 MB 的模型互打（int8 量化老師 vs 蒸餾學生），
+  每局的勝負、死因和每步毫秒寫進 duel_log.jsonl。
 """
 
+import json
 import os
 import threading
 import time
@@ -20,6 +23,10 @@ import snake_core as sc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 net = sc.PolicyNet(os.path.join(HERE, "weights.npz"))
+# 期末：同樣約 1.9 MB 的兩個模型
+teacher_q = sc.PolicyNet(os.path.join(HERE, "teacher_int8.npz"))   # int8 量化老師（架構跟原版老師一樣）
+student = sc.PolicyNet(os.path.join(HERE, "student.npz"))          # 蒸餾學生（小網路，float32）
+LOG_PATH = os.path.join(HERE, "duel_log.jsonl")
 GAME_CFG = {k: int(net.cfg[k]) for k in ("height", "width", "start_len", "max_steps", "max_health", "n_food")}
 
 OPPONENTS = {
@@ -28,6 +35,7 @@ OPPONENTS = {
     "opus": "Claude Opus 5.5",
     "human": "真人",
     "self": "模型自己",
+    "student": "蒸餾學生",
 }
 LLM_OPPONENTS = {"gemini", "opus"}
 LLM_TIMEOUT_SEC = 150          # 大模型超過這麼久沒回 → 這步直走（開局時可以用 llm_timeout 改，例如等額度重置）
@@ -48,19 +56,22 @@ stats = {k: {"games": 0, "win": 0, "draw": 0, "loss": 0, "model_ms": 0.0, "model
 # ── LED ─────────────────────────────────────────────────────────────────────
 _led_last = None
 _led_warned = False
+led_lock = threading.Lock()                # 一次只讓一個執行緒送畫面給 LED
+led_view = {"game": None, "bright": 0}      # 對局中 LED 執行緒要畫哪一局、哪條蛇亮
 
 
 def push_led(frame: bytes) -> None:
     global _led_last, _led_warned
-    if frame == _led_last:
-        return
-    try:
-        Bridge.call("draw", frame, timeout=2)
-        _led_last = frame
-    except Exception as error:  # noqa: BLE001 - LED 出問題不能讓對局停掉
-        if not _led_warned:
-            print(f"LED 更新失敗（MCU 沒回應？）：{error}")
-            _led_warned = True
+    with led_lock:
+        if frame == _led_last:
+            return
+        try:
+            Bridge.call("draw", frame, timeout=2)
+            _led_last = frame
+        except Exception as error:  # noqa: BLE001 - LED 出問題不能讓對局停掉
+            if not _led_warned:
+                print(f"LED 更新失敗（MCU 沒回應？）：{error}")
+                _led_warned = True
 
 
 def led_flash(winner_side, game: sc.Game, bright: int) -> None:
@@ -138,6 +149,15 @@ def on_human_dir(_sid, data) -> None:
 
 
 # ── 一連串對局 ──────────────────────────────────────────────────────────────
+def save_record(record: dict) -> None:
+    """每局寫一行到 duel_log.jsonl（勝負、死因、每步毫秒）。寫不進去也不能讓對局停掉。"""
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError as error:
+        print(f"紀錄寫不進去：{error}")
+
+
 def broadcast_state(game, names, model_side, info, series):
     snap = game.snapshot()
     snap.update({
@@ -168,12 +188,14 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
     """start_index：從第幾個開局接著打（橋接程式中斷後接續用，開局才不會重複）。"""
     global human_dir
     bot = sc.RuleBot(np.random.default_rng(int(time.time())))
+    me = teacher_q if opponent == "student" else net          # 互打模式：我方換成 int8 量化老師
+    me_name = "量化老師" if opponent == "student" else "板上模型"
     rng = np.random.default_rng()
     series = {"opponent": opponent, "name": OPPONENTS[opponent], "games": games, "index": 0,
               "win": 0, "draw": 0, "loss": 0, "running": True}
     latest["series"] = series
     ui.send_message("series", series)
-    print(f"開始：模型 vs {OPPONENTS[opponent]}，{games} 局")
+    print(f"開始：{me_name} vs {OPPONENTS[opponent]}，{games} 局")
     for k in range(games):
         if stop_flag.is_set():
             break
@@ -184,7 +206,7 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
         game = sc.Game(seed=seed, **GAME_CFG)
         game_id = f"{opponent}-{int(time.time())}-{k}"
         names = ["", ""]
-        names[model_side] = "板上模型"
+        names[model_side] = me_name
         names[opp_side] = OPPONENTS[opponent]
         record = {"game_id": game_id, "opponent": opponent, "seed": seed, "model_side": model_side, "index": idx,
                   "names": names, "cfg": GAME_CFG, "steps": []}
@@ -192,11 +214,11 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
         human_dir = None
         info = {}
         broadcast_state(game, names, model_side, info, series)
-        push_led(game.led_frame(True, model_side))
+        led_view.update(game=game, bright=model_side)    # 交給 LED 執行緒畫
         time.sleep(1.0)
         while not stop_flag.is_set():
             t0 = time.perf_counter()
-            a_model, prob, value = net.act(game, model_side, greedy=greedy, rng=rng)
+            a_model, prob, value = me.act(game, model_side, greedy=greedy, rng=rng)
             model_ms = (time.perf_counter() - t0) * 1000
             detail = {}
             t1 = time.perf_counter()
@@ -204,6 +226,8 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
                 a_opp = bot.act(game, opp_side)
             elif opponent == "self":
                 a_opp, _, _ = net.act(game, opp_side, greedy=greedy, rng=rng)
+            elif opponent == "student":
+                a_opp, _, _ = student.act(game, opp_side, greedy=greedy, rng=rng)
             elif opponent == "human":
                 time.sleep(delay)
                 a_opp = human_dir if human_dir is not None else int(game.dir[opp_side])
@@ -227,7 +251,6 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
             info = {"model_ms": round(model_ms, 1), "opp_ms": round(opp_ms, 1), "value": round(value, 2),
                     "prob": [round(float(p), 3) for p in prob], "timeout": bool(detail.get("timeout"))}
             broadcast_state(game, names, model_side, info, series)
-            push_led(game.led_frame(int(time.monotonic() * 4) % 2 == 0, model_side))
             if r["done"]:
                 res = r["result0"] if model_side == 0 else -r["result0"]
                 key = "win" if res > 0 else "loss" if res < 0 else "draw"
@@ -236,21 +259,29 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
                 st[key] += 1
                 record.update({"result_model": res, "cause": r["cause"], "timeout": r["timeout"],
                                "final_length": game.length.tolist(), "steps_played": game.t})
+                save_record(record)
                 ui.send_message("game_over", record)
                 ui.send_message("series", series)
                 ui.send_message("stats", summary())
-                print(f"第 {k + 1}/{games} 局：模型{'贏' if res > 0 else '輸' if res < 0 else '平'}"
-                      f"（{game.t} 步，長度 {game.length.tolist()}，原因 {r['cause']}）")
+                ms_me = np.mean([s["model_ms"] for s in record["steps"]])
+                ms_opp = np.mean([s["opp_ms"] for s in record["steps"]])
+                print(f"第 {k + 1}/{games} 局：{me_name}{'贏' if res > 0 else '輸' if res < 0 else '平'}"
+                      f"（{game.t} 步，長度 {game.length.tolist()}，原因 {r['cause']}，"
+                      f"每步 {me_name} {ms_me:.1f} ms／{OPPONENTS[opponent]} {ms_opp:.1f} ms）")
                 winner = None if res == 0 else (model_side if res > 0 else opp_side)
+                led_view["game"] = None                  # 停止一般畫面，改閃贏家
                 led_flash(winner, game, model_side)
                 time.sleep(1.0)
                 break
-            if opponent in ("rule", "self") and delay > 0:
+            if opponent in ("rule", "self", "student") and delay > 0:
                 time.sleep(delay)
+    led_view["game"] = None
     series["running"] = False
     ui.send_message("series", series)
     ui.send_message("series_done", series)
-    print(f"結束：模型 vs {OPPONENTS[opponent]}  勝 {series['win']} 平 {series['draw']} 負 {series['loss']}")
+    st = summary().get(opponent, {})
+    print(f"結束：{me_name} vs {OPPONENTS[opponent]}  勝 {series['win']} 平 {series['draw']} 負 {series['loss']}"
+          f"，累計平均每步 {st.get('model_ms')} ms／{st.get('opp_ms')} ms")
 
 
 def on_start(_sid, data) -> None:
@@ -287,11 +318,17 @@ def on_hello(_sid, _data) -> None:
     ui.send_message("stats", summary())
 
 
-def led_idle_loop() -> None:
+def led_loop() -> None:
+    """LED 執行緒：對局中每 0.05 秒重畫一次，食物每 0.125 秒亮暗切換（一秒閃 4 次，跟蛇走多快無關）；
+    沒在對局時畫待機小蛇。畫面沒變時 push_led 不會重送。"""
     while True:
-        if series_thread is None or not series_thread.is_alive():
+        g = led_view["game"]
+        if g is not None:
+            blink = int(time.monotonic() * 8) % 2 == 0
+            push_led(g.led_frame(blink, led_view["bright"]))
+        elif series_thread is None or not series_thread.is_alive():
             idle_led()
-        time.sleep(0.15)
+        time.sleep(0.05)
 
 
 ui.on_message("start_series", on_start)
@@ -299,12 +336,15 @@ ui.on_message("stop_series", on_stop)
 ui.on_message("llm_move", on_llm_move)
 ui.on_message("human_dir", on_human_dir)
 ui.on_message("hello", on_hello)
-threading.Thread(target=led_idle_loop, daemon=True).start()
+threading.Thread(target=led_loop, daemon=True).start()
 
-t0 = time.perf_counter()
-for _ in range(5):
-    net.act(sc.Game(seed=0, **GAME_CFG), 0)
-print(f"模型載入完成（{sum(v.size for v in net.p.values()):,} 個參數），推論一步約 "
-      f"{(time.perf_counter() - t0) / 5 * 1000:.1f} ms")
+for model_name, m in (("weights.npz", net), ("int8 量化老師", teacher_q), ("蒸餾學生", student)):
+    g = sc.Game(seed=0, **GAME_CFG)
+    m.act(g, 0)                                   # 第一次比較慢（暖機），不算時間
+    t0 = time.perf_counter()
+    for _ in range(20):
+        m.act(g, 0)
+    print(f"{model_name}：{sum(v.size for v in m.p.values()):,} 個參數，推論一步約 "
+          f"{(time.perf_counter() - t0) / 20 * 1000:.1f} ms")
 
 App.run()

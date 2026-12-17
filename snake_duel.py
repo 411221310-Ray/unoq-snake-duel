@@ -12,6 +12,7 @@
 
 獎勵：贏 +1、輸 -1、平 0；另外有「零和」食物獎勵（吃到 +r、對手 -r），
 r 從 food_reward 開始，在前 food_anneal_steps 步線性降到 0，之後只看輸贏。
+微調時可以設 mutual_death_penalty：兩條同時死（同歸於盡），兩邊各再扣這麼多分。
 
 用法
     python snake_duel.py bench            # 測速度
@@ -59,6 +60,8 @@ class Config:
     max_health: int = 40          # 飢餓值上限：連續這麼多步沒吃就餓死
     food_reward: float = 0.05     # 零和食物獎勵起始值（吃到 +r、對手 -r；主要獎勵是輸贏 ±1）
     food_anneal_steps: int = 20_000_000   # 食物獎勵在這麼多訓練步內線性降到 0
+    mutual_death_penalty: float = 0.0     # 同歸於盡時兩邊各扣幾分（0 = 跟平手一樣；微調用 0.5）
+    init_from: str = ""                   # 微調：從這個模型檔的權重開始練（空字串 = 從零開始）
 
     num_envs: int = 0             # 0 = 依顯存自動決定
     rollout_len: int = 64
@@ -261,6 +264,8 @@ class SnakeDuel:
         by_length = torch.sign((new_len[:, 0] - new_len[:, 1]).float())   # 時間到：長的贏
         result0 = torch.where(any_dead, by_death, torch.where(timeout, by_length, torch.zeros_like(by_death)))
         win = torch.stack([result0, -result0], 1)
+        both_dead = (dead0 & dead1).float()[:, None]              # 同歸於盡：兩條同一步一起死
+        win = win - self.cfg.mutual_death_penalty * both_dead     # 兩邊各扣分（預設 0，不影響原本訓練）
         # 零和食物獎勵：活著吃到 +r，對手同時 -r；死掉的蛇不算吃到
         ate = (eat & torch.stack([~dead0, ~dead1], 1)).float()
         rewards = self.food_coef * (ate - ate.flip(1)) + win
@@ -543,12 +548,21 @@ class Trainer:
                 raise RuntimeError(f"{self.ckpt_path} 是舊版規則（沒有飢餓值）的存檔，請換一個 save_dir 重新訓練")
             for f in ("height", "width", "start_len", "channels", "res_blocks", "max_health", "max_steps"):
                 setattr(cfg, f, ck["cfg"][f])
+        init = None
+        if ck is None and cfg.init_from:
+            # 微調：只拿練好模型的權重；網路大小跟著它，優化器和對手池重新開始
+            init = torch.load(cfg.init_from, map_location="cpu", weights_only=True)
+            for f in ("height", "width", "start_len", "channels", "res_blocks", "max_health", "max_steps"):
+                setattr(cfg, f, init["cfg"][f])
         if cfg.channels <= 0:
             cfg.channels = auto_channels(self.dev)
         self.net = make_net(cfg, self.dev)
+        if init is not None:
+            self.net.load_state_dict(init["model"])
+            print(f"微調：從 {cfg.init_from} 的權重開始")
         self.opp = make_net(cfg, self.dev).eval()
         self.opt = torch.optim.Adam(self.net.parameters(), lr=cfg.lr, eps=1e-5)
-        self.pool: list[dict] = [self._snapshot()]       # 第 0 號 = 隨機初始化的自己
+        self.pool: list[dict] = [self._snapshot()]       # 第 0 號 = 起點的自己（從零練是隨機初始化，微調是老師）
         self.pool_wr: list[float] = [0.5]                 # learner 對每個舊版本的勝率（PFSP 用）
         self.it = 0
         self.agent_steps = 0
@@ -753,7 +767,8 @@ class Trainer:
                     ev_old = r["win"]
                     rb = evaluate(self.net, bot, cfg, self.dev, cfg.eval_games)
                     ev_bot, ev_bot_d = rb["win"], rb["draw"]
-                    print(f"  [評估] 對隨機初始的自己勝率 {ev_rand:.0%}｜"
+                    first = "老師（微調起點）" if cfg.init_from else "隨機初始的自己"
+                    print(f"  [評估] 對{first}勝率 {ev_rand:.0%}｜"
                           f"對較舊的自己 勝 {r['win']:.0%} 平 {r['draw']:.0%} 負 {r['loss']:.0%}｜"
                           f"對規則 AI（成對對局）勝 {rb['win']:.0%} 平 {rb['draw']:.0%} 負 {rb['loss']:.0%}"
                           f"（長度 {rb['len']:.1f} vs {rb['opp_len']:.1f}）")
