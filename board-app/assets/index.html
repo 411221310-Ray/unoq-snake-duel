@@ -11,7 +11,7 @@
   <div>
     <p class="eyebrow">AIOT · ARDUINO UNO Q</p>
     <h1>貪食蛇 AI 對戰</h1>
-    <p class="sub">兩個模型都在 UNO Q 上推論：int8 量化老師 vs 蒸餾學生。右邊可以自己選誰跟誰打。</p>
+    <p class="sub">模型都在 UNO Q 上推論：預設是 int8 量化老師 vs 蒸餾學生，右邊可以自己選誰跟誰打。</p>
   </div>
   <div id="conn" class="conn off">未連線</div>
 </header>
@@ -37,12 +37,14 @@
       <select id="me">
         <option value="teacher">量化老師</option>
         <option value="student">蒸餾學生</option>
+        <option value="original">原版老師（7.7 MB，沒有縮小）</option>
       </select>
     </label>
     <label>橘色蛇（LED 比較暗）
       <select id="opponent">
         <option value="student">蒸餾學生</option>
         <option value="teacher">量化老師</option>
+        <option value="original">原版老師（7.7 MB，沒有縮小）</option>
         <option value="rule">規則 AI</option>
         <option value="human">真人（方向鍵 / WASD）</option>
         <option value="gemini">Gemini 4 Neon（要開筆電橋接）</option>

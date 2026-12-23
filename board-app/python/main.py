@@ -6,7 +6,7 @@
 - 對手是大模型（Gemini / Opus）時，板子把盤面送給筆電上的 pc/llm_bridge.py，等它回傳一步。
 - 每兩局用同一個開局、交換左右邊（成對對局），讓開局運氣互相抵消。
 - 網頁（port 7000）顯示即時盤面、比分和每一步花的時間。
-- 網頁上綠色蛇、橘色蛇各選一個：綠色蛇選模型（int8 量化老師或蒸餾學生，都約 1.9 MB），
+- 網頁上綠色蛇、橘色蛇各選一個：綠色蛇選模型（int8 量化老師、蒸餾學生或沒縮小的原版老師），
   橘色蛇可以選模型、規則 AI、真人或大模型。每局的勝負、死因和每步毫秒寫進 duel_log.jsonl。
 """
 
@@ -22,17 +22,19 @@ from arduino.app_utils import App, Bridge
 import snake_core as sc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# 同樣約 1.9 MB 的兩個模型，都用 ONNX Runtime 算
-FILES = {"teacher": "teacher_int8.onnx", "student": "student.onnx"}
+# 三個模型都用 ONNX Runtime 算。量化老師和蒸餾學生都約 1.9 MB，原版老師 7.7 MB，放進來當對照
+FILES = {"teacher": "teacher_int8.onnx", "student": "student.onnx", "original": "teacher_fp32.onnx"}
 teacher_q = sc.OnnxNet(os.path.join(HERE, FILES["teacher"]))   # int8 量化老師（架構跟原版老師一樣，用 8 位元整數算）
 student = sc.OnnxNet(os.path.join(HERE, FILES["student"]))     # 蒸餾學生（小網路，float32）
-MODELS = {"teacher": teacher_q, "student": student}         # 網頁選單的值 → 模型
+original = sc.OnnxNet(os.path.join(HERE, FILES["original"]))   # 原版老師（沒有縮小，float32）
+MODELS = {"teacher": teacher_q, "student": student, "original": original}   # 網頁選單的值 → 模型
 LOG_PATH = os.path.join(HERE, "duel_log.jsonl")
 GAME_CFG = {"height": 8, "width": 13, "start_len": 3, "max_steps": 300, "max_health": 40, "n_food": 1}   # 跟訓練時一樣
 
-NAMES = {                      # 綠色蛇只能選前兩個（MODELS 裡有的），橘色蛇全部都能選
+NAMES = {                      # 綠色蛇只能選前三個（MODELS 裡有的），橘色蛇全部都能選
     "teacher": "量化老師",
     "student": "蒸餾學生",
+    "original": "原版老師",
     "rule": "規則 AI",
     "human": "真人",
     "gemini": "Gemini 4 Neon",
