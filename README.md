@@ -1,6 +1,6 @@
 # SnakeDuel：在 UNO Q 上比較 int8 量化與知識蒸餾的貪食蛇對戰
 
-AIoT 智慧裝置實作期末專題，延續 11/20 期中重做的「貪食蛇 AI 對戰」（期中版的說明在 [README_期中.md](README_期中.md)）。
+AIoT 智慧裝置實作期末專題，延續 11/20 期中重做的「貪食蛇 AI 對戰」（期中版的完整檔案在標籤 [`midterm`](https://github.com/411221310-Ray/unoq-snake-duel/tree/midterm)）。
 
 想回答的問題：**檔案差不多大（1.96 MB 和 1.95 MB），用 int8 量化縮小的老師，和用知識蒸餾練出來的小學生，哪一個比較強？在 UNO Q 上哪一個比較快？**
 
