@@ -222,6 +222,7 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
                   "names": names, "files": DUEL_FILES if opponent == "student" else ["weights.npz"],
                   "cfg": GAME_CFG, "steps": []}
         series["index"] = k + 1
+        ui.send_message("series", series)                # 馬上更新網頁「這一輪」的局數，不等這局打完
         human_dir = None
         info = {}
         broadcast_state(game, names, model_side, info, series)
