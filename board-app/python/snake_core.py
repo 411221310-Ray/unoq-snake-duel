@@ -1,8 +1,9 @@
 """
-板子上用的雙人貪食蛇核心：只用 numpy（不需要 PyTorch）。
+板子上用的雙人貪食蛇核心（不需要 PyTorch）。
 
 - Game：單局遊戲，規則和訓練用的 snake_duel.py 完全一樣（飢餓值、時間到比長度、頭撞頭比長度…）。
 - PolicyNet：把在 A100 上訓練好的網路權重（weights.npz）用 numpy 算一次前向傳播。
+- OnnxNet：期末對打的兩個模型（teacher_int8.onnx、student.onnx），用 ONNX Runtime 算。
 - RuleBot：規則 AI（BFS 找食物、避開死路和危險的頭撞頭），當作固定的參考對手。
 """
 from __future__ import annotations
@@ -192,14 +193,7 @@ class PolicyNet:
     def __init__(self, path: str):
         z = np.load(path)
         self.res_blocks = int(z["res_blocks"])
-        self.p = {}
-        for k in z.files:
-            if k == "res_blocks" or k.startswith("cfg_") or k.endswith(".scale"):
-                continue
-            w = z[k].astype(np.float32)
-            if k + ".scale" in z.files:                     # int8 量化檔：整數 × 每個輸出通道的 scale，還原成小數
-                w = w * z[k + ".scale"].astype(np.float32)
-            self.p[k] = w
+        self.p = {k: z[k].astype(np.float32) for k in z.files if k not in ("res_blocks",) and not k.startswith("cfg_")}
         self.cfg = {k[4:]: z[k].item() for k in z.files if k.startswith("cfg_")}
         for k in list(self.p):
             if self.p[k].ndim == 4:                         # 卷積權重先攤平成 (O, C*9)
@@ -227,6 +221,23 @@ class PolicyNet:
         else:
             a = int((rng or np.random.default_rng()).choice(4, p=prob))
         return a, prob, value
+
+
+class OnnxNet(PolicyNet):
+    """期末對打的兩個模型：用 ONNX Runtime 算。
+    teacher_int8.onnx 裡的卷積和全連接都是 int8 版本，真的拿 8 位元整數去乘；student.onnx 是 float32。
+    只有「怎麼算一次網路」換掉，選方向的 act() 沿用 PolicyNet。"""
+
+    def __init__(self, path: str, threads: int = 1):
+        import onnxruntime as ort                           # 只有這裡用到，筆電沒裝也能用上面的 numpy 版
+        ort.set_default_logger_severity(3)                  # 不印「找不到 GPU」的警告
+        opt = ort.SessionOptions()
+        opt.intra_op_num_threads = threads                  # 兩個模型都只用 1 個 CPU 核心，比時間才公平
+        self.net = ort.InferenceSession(path, opt, providers=["CPUExecutionProvider"])
+
+    def forward(self, obs: np.ndarray):
+        logits, value = self.net.run(["logits", "value"], {"obs": obs[None].astype(np.float32)})
+        return logits[0], float(value[0])
 
 
 # ════════════════════════════════════════════════════════════════════════

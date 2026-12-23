@@ -1,4 +1,6 @@
-"""確認板子用的 numpy 版（board-app/python/snake_core.py）跟訓練用的 PyTorch 版完全一致。"""
+"""確認板子用的程式（board-app/python/snake_core.py）跟訓練用的 PyTorch 版一致，再用筆電重播板子上打過的對局。"""
+import json
+import os
 import sys
 import time
 
@@ -7,6 +9,7 @@ import torch
 
 sys.path.insert(0, "board-app/python")
 import snake_core as sc  # noqa: E402
+from distill_quant import load_student  # noqa: E402
 from snake_duel import Config, SnakeDuel, load_model  # noqa: E402
 
 DEV = torch.device("cpu")
@@ -106,5 +109,47 @@ for k in range(60):
             break
 print(f"numpy 版：模型 vs 規則 AI（30 個開局 × 換邊）勝 {w} 平 {d} 負 {l}")
 check("numpy 版模型打得贏規則 AI（勝率 > 70%）", w / 60 > 0.7)
+
+# 4. 期末的兩個 ONNX 模型：學生要跟 PyTorch 版一樣；量化老師是 int8 計算，跟原版老師大部分一樣（約 95%）
+stu_o, tea_o = sc.OnnxNet("board-app/python/student.onnx"), sc.OnnxNet("board-app/python/teacher_int8.onnx")
+stu_t, tea_t = load_student("models/student.pt", DEV), load_model("models/teacher_best.pt", DEV)
+same_s = same_t = total = 0
+diff_s = 0.0
+env = SnakeDuel(128, cfg, DEV)
+for _ in range(12):
+    obs, legal = env.observe(), env.legal()
+    with torch.no_grad():
+        both = [[m(obs[:, s])[0].masked_fill(~legal[:, s], -1e9).numpy() for s in (0, 1)] for m in (stu_t, tea_t)]
+    for i in range(128):
+        s = i % 2
+        lg = legal[i, s].numpy()
+        x = obs[i, s].numpy()
+        ls, lt8 = stu_o.forward(x)[0], tea_o.forward(x)[0]
+        diff_s = max(diff_s, float(np.abs(ls - both[0][s][i])[lg].max()))
+        same_s += int(np.where(lg, ls, -1e9).argmax() == both[0][s][i].argmax())
+        same_t += int(np.where(lg, lt8, -1e9).argmax() == both[1][s][i].argmax())
+        total += 1
+    env.step(torch.stack([torch.from_numpy(b).argmax(-1) for b in (both[1][0], both[0][1])], 1))
+check(f"蒸餾學生 ONNX 版跟 PyTorch 版選同一個方向 {same_s}/{total}（最大差 {diff_s:.1e}）", same_s == total)
+check(f"int8 量化老師跟原版老師選同一個方向 {same_t}/{total}（{same_t / total:.1%}，應該在 90% 以上）", same_t / total > 0.9)
+
+# 5. 重播：板子上打過的對局，筆電從同一個開局再算一次，每一步都要一樣
+LOG = "logs/board_1222/duel_log.jsonl"
+if os.path.exists(LOG):
+    with open(LOG, encoding="utf-8") as f:
+        recs = [json.loads(line) for line in f]
+    same_games = same_steps = steps = 0
+    for r in recs:
+        g, me = sc.Game(seed=r["seed"], **r["cfg"]), r["model_side"]
+        ok = True
+        for st in r["steps"]:
+            a = [0, 0]
+            a[me], a[1 - me] = tea_o.act(g, me)[0], stu_o.act(g, 1 - me)[0]
+            steps += 1
+            same_steps += a == st["a"]
+            ok &= a == st["a"]
+            g.step(*st["a"])
+        same_games += ok
+    check(f"重播板子的 {len(recs)} 局：{same_games} 局每一步都一樣（{same_steps}/{steps} 步）", same_steps / steps > 0.99)
 print("全部通過" if ok_all else "有失敗")
 sys.exit(0 if ok_all else 1)

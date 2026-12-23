@@ -62,7 +62,7 @@ function render(s) {
   $("metaA").textContent = `長度 ${s.length[m]}｜飢餓 ${s.health[m]}`;
   $("metaB").textContent = `長度 ${s.length[o]}｜飢餓 ${s.health[o]}`;
   $("stepText").textContent = `第 ${s.t} / 300 步`;
-  if (s.series) $("gameText").textContent = `第 ${s.series.index} / ${s.series.games} 局`;
+  if (s.series) $("gameText").textContent = `第 ${s.series.first + s.series.index - 1} 局`;
   const info = s.info || {};
   $("msModel").textContent = fmtMs(info.model_ms);
   $("msOpp").textContent = info.timeout ? "逾時（直走）" : fmtMs(info.opp_ms);
@@ -85,7 +85,7 @@ ui.on_disconnect(() => { $("conn").textContent = "未連線"; $("conn").classLis
 ui.on_message("state", render);
 ui.on_message("series", (s) => {
   const done = s.running ? "進行中" : "已結束";
-  $("seriesText").textContent = `模型 vs ${s.name}：第 ${s.index}/${s.games} 局（${done}）｜勝 ${s.win} 平 ${s.draw} 負 ${s.loss}`;
+  $("seriesText").textContent = `${s.me} vs ${s.name}：第 ${s.index}/${s.games} 局（${done}）｜勝 ${s.win} 平 ${s.draw} 負 ${s.loss}`;
   $("pad").classList.toggle("hidden", !(s.opponent === "human" && s.running));
 });
 ui.on_message("stats", (st) => {
@@ -98,7 +98,7 @@ ui.on_message("game_over", (r) => {
   const li = document.createElement("li");
   const res = r.result_model > 0 ? ["贏", "win"] : r.result_model < 0 ? ["輸", "loss"] : ["平手", ""];
   const opp = r.names[1 - r.model_side];
-  li.innerHTML = `模型 vs ${opp}：<span class="${res[1]}">${res[0]}</span>（${r.steps_played} 步，長度 ` +
+  li.innerHTML = `${r.names[r.model_side]} vs ${opp}：<span class="${res[1]}">${res[0]}</span>（${r.steps_played} 步，長度 ` +
     `${r.final_length[r.model_side]} vs ${r.final_length[1 - r.model_side]}）`;
   $("history").prepend(li);
   while ($("history").children.length > 12) $("history").lastChild.remove();
@@ -106,7 +106,8 @@ ui.on_message("game_over", (r) => {
 ui.on_message("notice", (n) => { $("notice").textContent = n.text; setTimeout(() => ($("notice").textContent = ""), 4000); });
 
 $("startBtn").onclick = () => {
-  ui.send_message("start_series", { opponent: $("opponent").value, games: Number($("games").value), delay: Number($("delay").value) });
+  ui.send_message("start_series", { opponent: $("opponent").value, games: Number($("games").value), delay: Number($("delay").value),
+    start_index: Number($("first").value) - 1 });   // 網頁從 1 數，板子從 0 數
 };
 $("stopBtn").onclick = () => ui.send_message("stop_series", {});
 

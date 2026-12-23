@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """貪食蛇 AI 對戰：在 UNO Q 上跑強化學習模型，跟規則 AI、雲端大模型或真人對打。
 
-- 遊戲和模型推論都在板子的 Linux 端（numpy），每一步的盤面經 Bridge 畫在 8×13 LED 矩陣上。
+- 遊戲和模型推論都在板子的 Linux 端，每一步的盤面經 Bridge 畫在 8×13 LED 矩陣上。
 - 對手是大模型（Gemini / Opus）時，板子把盤面送給筆電上的 pc/llm_bridge.py，等它回傳一步。
 - 每兩局用同一個開局、交換左右邊（成對對局），讓開局運氣互相抵消。
 - 網頁（port 7000）顯示即時盤面、比分和每一步花的時間。
@@ -23,9 +23,10 @@ import snake_core as sc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 net = sc.PolicyNet(os.path.join(HERE, "weights.npz"))
-# 期末：同樣約 1.9 MB 的兩個模型
-teacher_q = sc.PolicyNet(os.path.join(HERE, "teacher_int8.npz"))   # int8 量化老師（架構跟原版老師一樣）
-student = sc.PolicyNet(os.path.join(HERE, "student.npz"))          # 蒸餾學生（小網路，float32）
+# 期末：同樣約 1.9 MB 的兩個模型，都用 ONNX Runtime 算
+DUEL_FILES = ["teacher_int8.onnx", "student.onnx"]
+teacher_q = sc.OnnxNet(os.path.join(HERE, DUEL_FILES[0]))   # int8 量化老師（架構跟原版老師一樣，用 8 位元整數算）
+student = sc.OnnxNet(os.path.join(HERE, DUEL_FILES[1]))     # 蒸餾學生（小網路，float32）
 LOG_PATH = os.path.join(HERE, "duel_log.jsonl")
 GAME_CFG = {k: int(net.cfg[k]) for k in ("height", "width", "start_len", "max_steps", "max_health", "n_food")}
 
@@ -148,6 +149,14 @@ def on_human_dir(_sid, data) -> None:
         human_dir = data["dir"]
 
 
+def wake_cpu(seconds: float = 0.1) -> None:
+    """每步之間會停一下，CPU 閒著就自動降頻（2016 → 614 MHz），量到的毫秒會變成 3 倍。
+    所以計時前先空轉 0.1 秒，讓 CPU 回到全速，兩個模型在同樣條件下比。"""
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+
+
 # ── 一連串對局 ──────────────────────────────────────────────────────────────
 def save_record(record: dict) -> None:
     """每局寫一行到 duel_log.jsonl（勝負、死因、每步毫秒）。寫不進去也不能讓對局停掉。"""
@@ -192,7 +201,8 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
     me_name = "量化老師" if opponent == "student" else "板上模型"
     rng = np.random.default_rng()
     series = {"opponent": opponent, "name": OPPONENTS[opponent], "games": games, "index": 0,
-              "win": 0, "draw": 0, "loss": 0, "running": True}
+              "win": 0, "draw": 0, "loss": 0, "running": True,
+              "me": me_name, "first": start_index + 1}      # 給網頁顯示：我方名字、從第幾局開始
     latest["series"] = series
     ui.send_message("series", series)
     print(f"開始：{me_name} vs {OPPONENTS[opponent]}，{games} 局")
@@ -209,7 +219,8 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
         names[model_side] = me_name
         names[opp_side] = OPPONENTS[opponent]
         record = {"game_id": game_id, "opponent": opponent, "seed": seed, "model_side": model_side, "index": idx,
-                  "names": names, "cfg": GAME_CFG, "steps": []}
+                  "names": names, "files": DUEL_FILES if opponent == "student" else ["weights.npz"],
+                  "cfg": GAME_CFG, "steps": []}
         series["index"] = k + 1
         human_dir = None
         info = {}
@@ -217,6 +228,8 @@ def run_series(opponent: str, games: int, delay: float, greedy: bool, start_inde
         led_view.update(game=game, bright=model_side)    # 交給 LED 執行緒畫
         time.sleep(1.0)
         while not stop_flag.is_set():
+            if opponent == "student":
+                wake_cpu()
             t0 = time.perf_counter()
             a_model, prob, value = me.act(game, model_side, greedy=greedy, rng=rng)
             model_ms = (time.perf_counter() - t0) * 1000
@@ -344,7 +357,6 @@ for model_name, m in (("weights.npz", net), ("int8 量化老師", teacher_q), ("
     t0 = time.perf_counter()
     for _ in range(20):
         m.act(g, 0)
-    print(f"{model_name}：{sum(v.size for v in m.p.values()):,} 個參數，推論一步約 "
-          f"{(time.perf_counter() - t0) / 20 * 1000:.1f} ms")
+    print(f"{model_name}：推論一步約 {(time.perf_counter() - t0) / 20 * 1000:.1f} ms")
 
 App.run()

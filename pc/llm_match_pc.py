@@ -48,8 +48,9 @@ import snake_core as sc  # noqa: E402
 from llm_bridge import AGY, CLAUDE_SYSTEM, ask_claude, build_prompt, quota_reset_seconds  # noqa: E402
 
 BASE_SEED = 20261120                      # 跟板子 main.py 一樣
-NAMES = {"gemini": "Gemini 4 Neon", "opus": "Claude Opus 5.5"}
-QUOTA_GROUP = {"gemini": "Gemini Models", "opus": "Claude and GPT models"}   # `agy usage` 裡的分組名稱
+NAMES = {"gemini": "Gemini 4 Neon", "opus": "Claude Opus 5.5", "opus56": "Claude Opus 5.6"}
+QUOTA_GROUP = {"gemini": "Gemini Models", "opus": "Claude and GPT models", "opus56": "Claude and GPT models"}   # `agy usage` 裡的分組名稱
+CLAUDE_ID = {"opus": "claude-opus-5-5", "opus56": "claude-opus-5-6"}      # 走 Claude Code CLI 時用的模型名稱
 
 
 AGY_AGENT = "snake-player"
@@ -192,6 +193,8 @@ def main():
     models = {"gemini": args.gemini_model, "opus": args.opus_model}
     if args.opus_via == "claude":
         models["opus"] = "claude-code:claude-opus-5-5:high"   # 紀錄裡標明走 Claude Code CLI
+    models["opus56"] = "claude-code:claude-opus-5-6:high"     # Opus 5.6 一律走 Claude Code CLI
+    via_claude = {"opus56"} | ({"opus"} if args.opus_via == "claude" else set())   # 哪些對手走 Claude Code CLI
     workdir = tempfile.mkdtemp(prefix="snake-llm-")          # 讓 agy 在空資料夾跑，不會讀到專案檔案
     agy_agent = AGY_AGENT if args.agy_agent == "minimal" else None
     if agy_agent:
@@ -234,7 +237,7 @@ def main():
     log(f"額度剩餘：{quota['now']}｜保留線：週額度剩 {args.keep_week}% 就不再開新局")
 
     def below_floor(opp: str) -> bool:
-        if opp == "opus" and args.opus_via == "claude":
+        if opp in via_claude:
             return False                                      # Claude 訂閱的額度 agy 讀不到，由人看 app 的用量卡控制
         g = quota["now"].get(QUOTA_GROUP[opp], {})
         return "week" in g and g["week"] <= args.keep_week
@@ -259,8 +262,8 @@ def main():
                     move, raw, ms, usage = None, "RESOURCE_EXHAUSTED Resets in 0h0m5s (fake)", 100.0, {}
                 else:
                     move, raw, ms, usage = random.choice(p["legal"]), "(fake)", 100.0, {"fake": True}
-            elif opp == "opus" and args.opus_via == "claude":
-                move, raw, ms = ask_claude("claude-opus-5-5", build_prompt(p), args.timeout, workdir, "high")
+            elif opp in via_claude:
+                move, raw, ms = ask_claude(CLAUDE_ID[opp], build_prompt(p), args.timeout, workdir, "high")
                 m = re.search(r"\[tokens in (\d+) out (\d+)\]", raw)
                 usage = {"input_tokens": int(m.group(1)), "output_tokens": int(m.group(2))} if m else {}
             else:
@@ -305,7 +308,7 @@ def main():
                       "seed": seed, "model_side": model_side, "index": idx, "names": names, "cfg": cfg,
                       "weights": os.path.basename(args.weights), "weights_md5": w_md5, "llm_model": models[opp],
                       "steps": [], "llm_calls": []}
-        uses_agy = not (opp == "opus" and args.opus_via == "claude")
+        uses_agy = opp not in via_claude
         if uses_agy:   # 記下用哪種 agent；12/15 前存的半局沒有這欄＝預設 agent，接著打就記成「從第幾步換成精簡」
             cur = record.get("agy_agent") or ("default" if record["steps"] else args.agy_agent)
             if cur.split("→")[-1].split("@")[0] != args.agy_agent:      # 最後用的跟這次不一樣才加一段

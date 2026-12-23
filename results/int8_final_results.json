@@ -1,0 +1,32 @@
+{
+ "量化老師 vs 蒸餾學生": {
+  "games": 1048576,
+  "win": 546052,
+  "draw": 50530,
+  "loss": 451994,
+  "both_dead": 49898,
+  "pair_win": 138824,
+  "pair_split": 295533,
+  "pair_loss": 89931
+ },
+ "原版老師 vs 量化老師": {
+  "games": 131072,
+  "win": 62879,
+  "draw": 6074,
+  "loss": 62119,
+  "both_dead": 5927,
+  "pair_win": 13280,
+  "pair_split": 39310,
+  "pair_loss": 12946
+ },
+ "量化老師 vs 規則 AI": {
+  "games": 131072,
+  "win": 125626,
+  "draw": 1384,
+  "loss": 4062,
+  "both_dead": 1384,
+  "pair_win": 61481,
+  "pair_split": 3988,
+  "pair_loss": 67
+ }
+}

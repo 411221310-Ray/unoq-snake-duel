@@ -1,0 +1,24 @@
+
+ort_teacher_fp32（每次推論）
+  FusedConv               7 個    9.609 ms   72.8%  輸入型別 ['float', 'float', 'float', 'float']
+  FusedGemm               1 個    3.425 ms   26.0%  輸入型別 ['float', 'float']
+  Gemm                    2 個    0.096 ms    0.7%  輸入型別 ['float', 'float']
+  Squeeze                 1 個    0.042 ms    0.3%  輸入型別 ['float', 'int64']
+  Flatten                 1 個    0.024 ms    0.2%  輸入型別 ['float']
+
+ort_teacher_int8（每次推論）
+  QLinearConv             7 個    5.004 ms   77.6%  輸入型別 ['int8', 'float', 'int8', 'float', 'int8', 'float', 'int8', 'int32']
+  QGemm                   3 個    1.148 ms   17.8%  輸入型別 ['int8', 'float', 'int8', 'float', 'int8', 'int32', 'float', 'int8']
+  QLinearAdd              3 個    0.135 ms    2.1%  輸入型別 ['int8', 'float', 'int8', 'int8', 'float', 'int8', 'float', 'int8']
+  Transpose               2 個    0.046 ms    0.7%  輸入型別 ['int8']
+  DequantizeLinear        2 個    0.042 ms    0.6%  輸入型別 ['int8', 'float', 'int8']
+  QuantizeLinear          1 個    0.037 ms    0.6%  輸入型別 ['float', 'float', 'int8']
+  Squeeze                 1 個    0.027 ms    0.4%  輸入型別 ['int8', 'int64']
+  Flatten                 1 個    0.013 ms    0.2%  輸入型別 ['int8']
+
+ort_student_fp32（每次推論）
+  FusedConv               7 個    2.958 ms   73.6%  輸入型別 ['float', 'float', 'float', 'float']
+  FusedGemm               1 個    0.925 ms   23.0%  輸入型別 ['float', 'float']
+  Gemm                    2 個    0.081 ms    2.0%  輸入型別 ['float', 'float']
+  Squeeze                 1 個    0.040 ms    1.0%  輸入型別 ['float', 'int64']
+  Flatten                 1 個    0.016 ms    0.4%  輸入型別 ['float']
