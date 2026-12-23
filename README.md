@@ -73,8 +73,8 @@ AIoT 智慧裝置實作期末專題，延續 11/20 期中重做的「貪食蛇 A
 - 對局時每步之間會停一下，CPU 一閒下來就降頻（2016 → 614 MHz），量到的毫秒會變成約 3 倍。所以 `main.py` 計時前先空轉 0.1 秒，讓 CPU 回到全速。
 - 板子上實際打了 20 局「量化老師 vs 蒸餾學生」（成對開局、每步選機率最高的方向）：**12 勝 2 平 6 負**。局數少，只用來證明能在板子上跑、量時間；強弱看上面的百萬局。
 - 紀錄：`logs/board_1222/duel_log.jsonl`（從板子上的 `python/duel_log.jsonl` 複製回來，每局一行：勝負、死因、每一步雙方的動作和毫秒）。12/17 用舊版（numpy、還原成 float32）打的 10 局留在 `logs/board_1217/`。
-- 網頁（port 7000）的蛇頭寫名字的第一個字（「量」「蒸」），也會顯示兩邊每一步的推論毫秒。
-- LED（8×13，亮度 0～7）：亮的那條是量化老師（頭 7、身體 5），暗的那條是蒸餾學生（頭 4、身體 2），食物一秒閃 4 次。12/17 在板子上看過：分得出來，但兩條蛇只靠亮度區分，要仔細看；網頁上比較清楚。
+- 網頁（port 7000）的蛇頭寫名字的第一個字（「量」「蒸」），也會顯示兩邊每一步的推論毫秒。綠色蛇和橘色蛇各有一個選單：綠色蛇選量化老師或蒸餾學生，橘色蛇還可以選規則 AI、真人或大型語言模型，所以也能讓蒸餾學生打蒸餾學生。
+- LED（8×13，亮度 0～7）：亮的那條是綠色蛇（頭 7、身體 5，預設是量化老師），暗的那條是橘色蛇（頭 4、身體 2，預設是蒸餾學生），食物一秒閃 4 次。12/17 在板子上看過：分得出來，但兩條蛇只靠亮度區分，要仔細看；網頁上比較清楚。
 - LED 由獨立的執行緒畫（每 0.05 秒重畫一次），所以食物閃的速度跟蛇走多快無關。
 
 ### 板上 Demo 怎麼跑
@@ -87,7 +87,7 @@ adb push board-app/. /home/arduino/ArduinoApps/snake-duel/   # 結尾的 /. 不�
 
 第一次啟動要讓板子連網：App 會照 `requirements.txt` 裝 ONNX Runtime，裝好之後就不用網路。
 
-之後板子用 USB 接上 Windows 筆電，點兩下 `start_demo.bat`：它會找板子、啟動 App、打開網頁。板子重開機後 App 不會自己啟動，所以每次都要點。它做的事等於：
+之後板子用 USB 接上 Windows 筆電，點兩下 `start_demo.bat`：它會找板子、啟動 App、打開網頁。12/23 拔掉 USB 再插上測過，從拔掉到網頁打得開約 1 分鐘。它做的事等於：
 
 ```bash
 adb shell arduino-app-cli app start user:snake-duel
@@ -95,7 +95,7 @@ adb forward tcp:7000 tcp:7000
 # 打開 http://localhost:7000
 ```
 
-網頁預設就是「量化老師 vs 蒸餾學生（期末）」、從第 3 局開始，按「開始」就好（第 1、2 局是同一個開局，兩條蛇第 5 步就頭撞頭平手）。
+網頁預設就是綠色蛇「量化老師」對橘色蛇「蒸餾學生」、從第 3 局開始，按「開始」就好（第 1、2 局是同一個開局，兩條蛇第 5 步就頭撞頭平手）。
 
 ```bash
 adb shell arduino-app-cli app logs user:snake-duel   # 看推論時間和每局結果
@@ -130,8 +130,8 @@ adb shell arduino-app-cli app logs user:snake-duel   # 看推論時間和每局�
 
 | 路徑 | 內容 |
 |---|---|
-| `board-app/python/main.py` | 板上主程式：對局、LED、網頁；期末新增「量化老師 vs 蒸餾學生」模式和 `duel_log.jsonl` 紀錄 |
-| `board-app/python/snake_core.py` | 遊戲規則、規則 AI、模型推論（期末的兩個模型用 `OnnxNet`，期中的用 `PolicyNet`） |
+| `board-app/python/main.py` | 板上主程式：對局、LED、網頁；期末改成兩條蛇各自選模型，並新增 `duel_log.jsonl` 紀錄 |
+| `board-app/python/snake_core.py` | 遊戲規則、規則 AI、模型推論（期末的兩個模型用 `OnnxNet`；期中的模型 `weights.npz` 用 `PolicyNet`，板子上已經沒有用到） |
 | `board-app/python/teacher_int8.onnx`、`student.onnx` | 板上用的兩個模型（1.96 MB、1.95 MB） |
 | `int8_bench/` | 量化、匯出 ONNX（`prepare.py`）和板上測速（`board_bench.py`），詳細條件在 `RESULT.md` |
 | `int8_match.py` | int8 量化老師的 GPU 版大量對打 |

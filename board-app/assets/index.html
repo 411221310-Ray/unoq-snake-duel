@@ -11,7 +11,7 @@
   <div>
     <p class="eyebrow">AIOT · ARDUINO UNO Q</p>
     <h1>貪食蛇 AI 對戰</h1>
-    <p class="sub">兩個模型都在 UNO Q 上推論：int8 量化老師 vs 蒸餾學生。也可以改成跟規則 AI 或真人對打。</p>
+    <p class="sub">兩個模型都在 UNO Q 上推論：int8 量化老師 vs 蒸餾學生。右邊可以自己選誰跟誰打。</p>
   </div>
   <div id="conn" class="conn off">未連線</div>
 </header>
@@ -19,28 +19,34 @@
 <main>
   <section class="board-card">
     <div class="vs">
-      <div class="side" id="sideA"><span class="dot model"></span><b id="nameA">板上模型</b><small id="metaA"></small></div>
+      <div class="side" id="sideA"><span class="dot model"></span><b id="nameA">綠色蛇</b><small id="metaA"></small></div>
       <div class="mid"><span id="stepText">第 0 / 300 步</span><span id="gameText"></span></div>
-      <div class="side right" id="sideB"><b id="nameB">對手</b><small id="metaB"></small><span class="dot opp"></span></div>
+      <div class="side right" id="sideB"><b id="nameB">橘色蛇</b><small id="metaB"></small><span class="dot opp"></span></div>
     </div>
     <canvas id="board" width="780" height="480"></canvas>
     <div class="timing">
-      <div><span class="lbl" id="modelTimeLabel">板上模型這一步</span><span class="big model" id="msModel">–</span></div>
-      <div><span class="lbl" id="oppTimeLabel">對手這一步</span><span class="big opp" id="msOpp">–</span></div>
+      <div><span class="lbl" id="modelTimeLabel">綠色蛇這一步</span><span class="big model" id="msModel">–</span></div>
+      <div><span class="lbl" id="oppTimeLabel">橘色蛇這一步</span><span class="big opp" id="msOpp">–</span></div>
     </div>
     <div id="waiting" class="waiting hidden"></div>
   </section>
 
   <section class="side-card">
     <h2>開始一輪</h2>
-    <label>對手
+    <label>綠色蛇（LED 比較亮）
+      <select id="me">
+        <option value="teacher">量化老師</option>
+        <option value="student">蒸餾學生</option>
+      </select>
+    </label>
+    <label>橘色蛇（LED 比較暗）
       <select id="opponent">
-        <option value="student">量化老師 vs 蒸餾學生（期末）</option>
+        <option value="student">蒸餾學生</option>
+        <option value="teacher">量化老師</option>
         <option value="rule">規則 AI</option>
+        <option value="human">真人（方向鍵 / WASD）</option>
         <option value="gemini">Gemini 4 Neon（要開筆電橋接）</option>
         <option value="opus">Claude Opus 5.5（要開筆電橋接）</option>
-        <option value="human">真人（方向鍵 / WASD）</option>
-        <option value="self">模型自己</option>
       </select>
     </label>
     <label>局數（兩局一組，同開局換邊）<input id="games" type="number" min="2" max="200" step="2" value="10"></label>
@@ -61,7 +67,7 @@
 
     <h2>累計戰績（綠色蛇的角度）</h2>
     <table>
-      <thead><tr><th>對手</th><th>局</th><th>勝</th><th>平</th><th>負</th><th>綠蛇每步</th><th>橘蛇每步</th></tr></thead>
+      <thead><tr><th>對戰組合</th><th>局</th><th>勝</th><th>平</th><th>負</th><th>綠蛇每步</th><th>橘蛇每步</th></tr></thead>
       <tbody id="statsBody"><tr><td colspan="7" class="muted">還沒有對局</td></tr></tbody>
     </table>
 
@@ -72,6 +78,6 @@
 
 <script src="libs/socket.io.min.js"></script>
 <script src="libs/arduino.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
